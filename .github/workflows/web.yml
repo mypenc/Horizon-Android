@@ -39,6 +39,10 @@ jobs:
           cp web/index.html web/icon.png dist/
           wasm-bindgen --target web --no-typescript --out-dir dist/pkg target/wasm32-unknown-unknown/release/horizon_web.wasm
           touch dist/.nojekyll
+      - name: Publish open-source libraries (CORS-friendly copy)
+        run: python3 tools/web_libs.py dist/libs
+      - name: Package exporter sources
+        run: (cd mods/horizon/src/test/java && zip -qr "$GITHUB_WORKSPACE/dist/exporters-src.zip" dev)
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

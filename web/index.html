@@ -99,7 +99,15 @@ async function probe() {
     if (!r.ok && r.status !== 206) throw new Error('HTTP ' + r.status);
     return 'CORS ok · ' + (d.size / 1048576).toFixed(1) + ' MB';
   });
-  await guard('libraries', async () => {
+  await guard('hosted libraries', async () => {
+    const r = await fetch('./libs/index.json'); if (!r.ok) throw new Error('HTTP ' + r.status);
+    const idx = await r.json(); const first = idx.libraries[0];
+    const j = await fetch('./libs/' + first.path, { headers: { Range: 'bytes=0-1' } });
+    if (!j.ok && j.status !== 206) throw new Error('jar HTTP ' + j.status);
+    const z = await fetch('./exporters-src.zip', { method: 'HEAD' });
+    return idx.libraries.length + ' jars · exporters ' + (z.ok ? ((+z.headers.get('content-length') || 0) / 1024 | 0) + ' KiB' : 'missing');
+  });
+  await guard('libraries (mojang)', async () => {
     const libs = manifest.libraries.filter(l => l.downloads && l.downloads.artifact);
     const a = libs[0].downloads.artifact;
     const r = await fetch(viaProxy(a.url), { headers: { Range: 'bytes=0-1' } });
