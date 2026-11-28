@@ -68,7 +68,7 @@ pub async fn boot_gpu(canvas: HtmlCanvasElement) -> Result<String, JsValue> {
         ..Default::default()
     }));
     queue.submit([encoder.finish()]);
-    frame.present();
+    queue.present(frame);
     let info = adapter.get_info();
     Ok(format!("{:?} · {}", info.backend, info.name))
 }
