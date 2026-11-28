@@ -67,6 +67,7 @@ def download_game(version, directory):
     # Seed the engine-pinned manifest so horizon-prepare always has an accepted version file
     # even when upstream Mojang metadata is republished.
     pinned_manifest = pins.get('manifest_sha1')
+    destination = None
     if pinned_manifest:
         destination = ROOT / '.local/minecraft' / version / 'manifest.json'
         if not destination.is_file():
@@ -86,8 +87,22 @@ def download_game(version, directory):
         if artifact['sha1'] != pins[f'{side}_sha1']:
             raise ValueError(f'{side} jar differs from the engine pin')
         files.append((artifact['url'], versions / f'{version}{"-server" if side == "server" else ""}.jar', artifact['sha1']))
-    for artifact in lab.client_library_artifacts(manifest):
-        files.append((artifact['url'], relative(directory / 'libraries', artifact['path']), artifact['sha1']))
+    # Mojang republishes a version's JSON under the same id (e.g. a renamed lwjgl-freetype), but
+    # horizon-prepare checks the engine-pinned one: fetch the libraries of both, once each.
+    manifests = [manifest]
+    if destination is not None and destination.is_file():
+        try:
+            pinned = json.loads(destination.read_text())
+            if pinned['id'] == version:
+                manifests.append(pinned)
+        except (OSError, ValueError, KeyError):
+            pass
+    wanted = set()
+    for source in manifests:
+        for artifact in lab.client_library_artifacts(source):
+            if artifact['path'] not in wanted:
+                wanted.add(artifact['path'])
+                files.append((artifact['url'], relative(directory / 'libraries', artifact['path']), artifact['sha1']))
     index = manifest['assetIndex']
     index_path = relative(directory / 'assets/indexes', f"{index['id']}.json")
     lab.download(index['url'], index_path, index['sha1'])
