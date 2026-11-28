@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Horizon Web</title>
+<link rel="icon" href="icon.png">
+<style>
+:root{--bg:#0d0a1f;--panel:#17122e;--line:#2c2552;--text:#ece8ff;--dim:#8e86b8;--accent:#7c4dff;--accent2:#9a86ff;--ok:#4f9e2f;--bad:#c4405a;--warn:#c9a227}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+#gpu{position:fixed;inset:0;width:100%;height:100%;display:block;z-index:0}
+main{position:relative;z-index:1;max-width:640px;margin:0 auto;padding:max(24px,env(safe-area-inset-top)) 18px 40px}
+header{display:flex;align-items:center;gap:14px;margin:18px 0 22px}
+header img{width:64px;height:64px;border-radius:16px;box-shadow:0 6px 24px #7c4dff55}
+h1{margin:0;font-size:26px;letter-spacing:.3px}
+.sub{color:var(--dim);font-size:13px}
+.badges{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 18px}
+.badge{background:#7c4dff22;border:1px solid #7c4dff66;color:var(--accent2);padding:2px 10px;border-radius:999px;font-size:12px}
+.card{background:color-mix(in srgb,var(--panel) 92%,transparent);border:1px solid var(--line);border-radius:16px;padding:16px 18px;margin:12px 0;backdrop-filter:blur(8px)}
+.card h2{margin:0 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:1.2px;color:var(--accent2)}
+.row{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-top:1px solid var(--line)}
+.row:first-of-type{border-top:0}
+.row span:first-child{color:var(--dim)}
+.row span:last-child{text-align:right;word-break:break-word}
+.ok{color:#8bd36a}.bad{color:#ff7a93}.warn{color:#e6c850}
+button{appearance:none;border:0;background:linear-gradient(180deg,#8a62ff,#6a3df0);color:#fff;font:600 15px system-ui;padding:12px 18px;border-radius:12px;width:100%;margin-top:10px;cursor:pointer}
+button[disabled]{opacity:.45;cursor:not-allowed}
+p{margin:6px 0;color:var(--dim)}
+a{color:var(--accent2)}
+footer{margin-top:22px;font-size:12px;color:var(--dim);text-align:center}
+</style>
+</head>
+<body>
+<canvas id="gpu" width="1280" height="720"></canvas>
+<main>
+  <header>
+    <img src="icon.png" alt="">
+    <div><h1>Horizon Web</h1><div class="sub">Rust engine for the browser · unofficial</div></div>
+  </header>
+  <div class="badges"><span class="badge">Minecraft Java 26.3</span><span class="badge">Rust 2024</span><span class="badge">wgpu · WebGPU / WebGL2</span><span class="badge">WebAssembly</span></div>
+
+  <div class="card"><h2>Engine</h2>
+    <div class="row"><span>Core</span><span id="engine">loading…</span></div>
+    <div class="row"><span>GPU backend</span><span id="gpuinfo">waiting…</span></div>
+    <div class="row"><span>WebGPU</span><span id="webgpu">checking…</span></div>
+  </div>
+
+  <div class="card"><h2>Game files</h2>
+    <p>Horizon never ships Mojang's files. Like the Android launcher, the web build fetches them from Mojang's own servers into your browser's storage, pinned by SHA-1 from <code>research-lock.json</code>.</p>
+    <div class="row"><span>Client jar</span><span>piston-data.mojang.com</span></div>
+    <div class="row"><span>Assets</span><span>resources.download.minecraft.net</span></div>
+    <div class="row"><span>Status</span><span class="warn" id="assets">not prepared</span></div>
+    <button id="play" disabled>Play (asset preparation in progress)</button>
+  </div>
+
+  <footer>Not affiliated with Mojang or Microsoft · <a href="https://github.com/GoyDevv/Horizon-Android">Horizon-Android</a> · <a href="https://github.com/mypenc/Horizon-Android/tree/web">web port</a></footer>
+</main>
+<script type="module">
+const $ = id => document.getElementById(id);
+$('webgpu').innerHTML = navigator.gpu ? '<span class="ok">available</span>' : '<span class="warn">unavailable · WebGL2 fallback</span>';
+try {
+  const mod = await import('./pkg/horizon_web.js');
+  await mod.default();
+  $('engine').innerHTML = '<span class="ok">' + mod.engine_info() + '</span>';
+  const canvas = $('gpu');
+  const fit = () => { const d = Math.min(devicePixelRatio || 1, 2); canvas.width = Math.max(1, innerWidth * d | 0); canvas.height = Math.max(1, innerHeight * d | 0); };
+  fit();
+  $('gpuinfo').innerHTML = '<span class="ok">' + await mod.boot_gpu(canvas) + '</span>';
+} catch (e) {
+  console.error(e);
+  $('engine').innerHTML = '<span class="bad">failed</span>';
+  $('gpuinfo').innerHTML = '<span class="bad">' + String(e && e.message || e) + '</span>';
+}
+</script>
+</body>
+</html>
