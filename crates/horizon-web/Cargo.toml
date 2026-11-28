@@ -1,0 +1,33 @@
+[package]
+name = "horizon-web"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Horizon in the browser: the Rust game core on wasm32 (WebGPU / WebGL2)"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+horizon-client-render = { path = "../horizon-client-render", default-features = false }
+horizon-client-input = { path = "../horizon-client-input", default-features = false }
+horizon-client-core = { path = "../horizon-client-core" }
+horizon-core = { path = "../horizon-core" }
+horizon-world = { path = "../horizon-world" }
+horizon-assets = { path = "../horizon-assets" }
+horizon-items = { path = "../horizon-items" }
+wasm-bindgen = "=0.2.130"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = ["Window", "Document", "HtmlCanvasElement", "Element", "console"] }
+console_error_panic_hook = "0.1"
+console_log = "1"
+log = "0.4"
+getrandom = { version = "0.3", features = ["wasm_js"] }
+getrandom02 = { package = "getrandom", version = "0.2", features = ["js"] }
+wgpu = { version = "30.0.1", default-features = false, features = ["std", "wgsl", "webgpu", "webgl"] }
+winit = "0.30.13"
+ring = { version = "0.17", features = ["wasm32_unknown_unknown_js"] }
+rustls-pki-types = { version = "1", features = ["web"] }
+
+[lints]
+workspace = true

@@ -8,6 +8,7 @@ members = [
     "crates/horizon-threads",
     "crates/horizon-hdr",
     "crates/horizon-world",
+    "crates/horizon-web",
     "crates/horizon-client",
     "crates/horizon-client-core",
     "crates/horizon-client-input",
