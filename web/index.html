@@ -63,10 +63,15 @@ try {
   const mod = await import('./pkg/horizon_web.js');
   await mod.default();
   $('engine').innerHTML = '<span class="ok">' + mod.engine_info() + '</span>';
-  const canvas = $('gpu');
-  const fit = () => { const d = Math.min(devicePixelRatio || 1, 2); canvas.width = Math.max(1, innerWidth * d | 0); canvas.height = Math.max(1, innerHeight * d | 0); };
-  fit();
-  $('gpuinfo').innerHTML = '<span class="ok">' + await mod.boot_gpu(canvas) + '</span>';
+  const withTimeout = (p, ms, what) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(what + ' stalled at step "' + mod.boot_step() + '" after ' + ms / 1000 + 's')), ms))]);
+  const fresh = () => { const old = $('gpu'); const c = old.cloneNode(false); old.replaceWith(c); const d = Math.min(devicePixelRatio || 1, 2); c.width = Math.max(1, innerWidth * d | 0); c.height = Math.max(1, innerHeight * d | 0); return c; };
+  let result, notes = [];
+  for (const backend of (navigator.gpu ? ['webgpu', 'webgl'] : ['webgl'])) {
+    try { result = await withTimeout(mod.boot_gpu(fresh(), backend), 10000, backend); break; }
+    catch (e) { console.warn(e); notes.push(backend + ': ' + String(e && e.message || e)); }
+  }
+  if (!result) throw new Error(notes.join(' | '));
+  $('gpuinfo').innerHTML = '<span class="ok">' + result + '</span>' + (notes.length ? '<br><span class="warn">fallback after ' + notes.join(' | ') + '</span>' : '');
 } catch (e) {
   console.error(e);
   $('engine').innerHTML = '<span class="bad">failed</span>';

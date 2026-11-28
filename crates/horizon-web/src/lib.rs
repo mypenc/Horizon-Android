@@ -22,15 +22,40 @@ pub fn engine_info() -> String {
     )
 }
 
-/// Opens a GPU device on `canvas` and clears it. Returns the backend and adapter name.
+thread_local! {
+    static STEP: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+fn step(name: &str) {
+    log::info!("boot_gpu: {name}");
+    STEP.with(|s| *s.borrow_mut() = name.to_owned());
+}
+
+/// The last `boot_gpu` step reached: what a stalled boot was waiting on.
 #[wasm_bindgen]
-pub async fn boot_gpu(canvas: HtmlCanvasElement) -> Result<String, JsValue> {
+pub fn boot_step() -> String {
+    STEP.with(|s| s.borrow().clone())
+}
+
+/// Opens a GPU device on `canvas` and clears it. `backend` is "webgpu" or "webgl".
+/// Returns the backend and adapter name.
+#[wasm_bindgen]
+pub async fn boot_gpu(canvas: HtmlCanvasElement, backend: String) -> Result<String, JsValue> {
     let err = |what: &str, e: &dyn std::fmt::Display| JsValue::from_str(&format!("{what}: {e}"));
     let (w, h) = (canvas.width().max(1), canvas.height().max(1));
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    step("instance");
+    let backends = if backend == "webgl" {
+        wgpu::Backends::GL
+    } else {
+        wgpu::Backends::BROWSER_WEBGPU
+    };
+    let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
+    desc.backends = backends;
+    let instance = wgpu::Instance::new(desc);
+    step("surface");
     let surface = instance
         .create_surface(wgpu::SurfaceTarget::Canvas(canvas))
         .map_err(|e| err("surface", &e))?;
+    step("request_adapter");
     let adapter = instance
         .request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
@@ -40,15 +65,18 @@ pub async fn boot_gpu(canvas: HtmlCanvasElement) -> Result<String, JsValue> {
         })
         .await
         .map_err(|e| err("adapter", &e))?;
+    step("request_device");
     let (device, queue) = adapter
         .request_device(&wgpu::DeviceDescriptor::default())
         .await
         .map_err(|e| err("device", &e))?;
+    step("configure");
     let mut config = surface
         .get_default_config(&adapter, w, h)
         .ok_or_else(|| JsValue::from_str("surface not supported by adapter"))?;
     config.present_mode = wgpu::PresentMode::AutoVsync;
     surface.configure(&device, &config);
+    step("frame");
     let frame = match surface.get_current_texture() {
         wgpu::CurrentSurfaceTexture::Success(f) | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
         other => return Err(JsValue::from_str(&format!("frame: {other:?}"))),
@@ -69,6 +97,7 @@ pub async fn boot_gpu(canvas: HtmlCanvasElement) -> Result<String, JsValue> {
     }));
     queue.submit([encoder.finish()]);
     queue.present(frame);
+    step("done");
     let info = adapter.get_info();
     Ok(format!("{:?} · {}", info.backend, info.name))
 }
