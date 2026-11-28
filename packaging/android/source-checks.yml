@@ -130,7 +130,12 @@ jobs:
           restore-keys: |
             android-apk-${{ runner.os }}-${{ inputs.abi }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'packaging/android/build.gradle') }}-
       - name: Prepare the pinned engine tables
-        run: python3 tools/android_prepare.py --java-home "$JAVA_HOME"
+        run: |
+          set -o pipefail
+          python3 tools/android_prepare.py --java-home "$JAVA_HOME" 2>&1 | tee prep.log || {
+            echo "::error title=prepare failed::$(tail -n 40 prep.log | cut -c1-300 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+            exit 1
+          }
       - name: Build the debug APK with Gradle
         env:
           ABI: ${{ inputs.abi }}
