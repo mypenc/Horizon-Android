@@ -300,6 +300,57 @@ pub fn redact(text: &str) -> String {
         .collect::<Vec<_>>()
         .join("\n")
 }
+/// The prepared game data (`.local/horizon-client/26.3`, made on this device from the player's own
+/// Minecraft download) as one ZIP in Reports, for Horizon Web's "Import game data". Explicit user
+/// action only: no accounts, configuration or worlds, and nothing is uploaded.
+pub fn export_game_data(home: &Path) -> Result<PathBuf, String> {
+    let root = home.join(".local/horizon-client/26.3");
+    if !root.is_dir() {
+        return Err("game files are not prepared yet; install the game first".into());
+    }
+    let dir = home.join("performance");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join("horizon-gamedata-26.3.zip");
+    let stage = path.with_extension("partial");
+    let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+        let mut archive = zip::ZipWriter::new(File::create(&stage)?);
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated)
+            .large_file(true);
+        let mut pending = vec![root.clone()];
+        while let Some(folder) = pending.pop() {
+            let mut entries = fs::read_dir(&folder)?.flatten().collect::<Vec<_>>();
+            entries.sort_by_key(|e| e.file_name());
+            for entry in entries {
+                let kind = entry.file_type()?;
+                if kind.is_symlink() {
+                    continue;
+                }
+                if kind.is_dir() {
+                    pending.push(entry.path());
+                } else if kind.is_file() {
+                    let relative = entry.path().strip_prefix(&root)?.to_path_buf();
+                    let name = relative
+                        .components()
+                        .map(|c| c.as_os_str().to_string_lossy())
+                        .collect::<Vec<_>>()
+                        .join("/");
+                    archive.start_file(name, options)?;
+                    std::io::copy(&mut File::open(entry.path())?, &mut archive)?;
+                }
+            }
+        }
+        archive.finish()?;
+        Ok(())
+    })();
+    match result {
+        Ok(()) => fs::rename(&stage, &path).map(|_| path).map_err(|e| e.to_string()),
+        Err(error) => {
+            let _ = fs::remove_file(&stage);
+            Err(error.to_string())
+        }
+    }
+}
 /// Explicit user action only. No accounts/configuration/worlds, no uploads.
 pub fn export(home: &Path) -> Result<PathBuf, String> {
     flush();

@@ -298,6 +298,7 @@ pub(super) enum Action {
     RecordPerformance,
     ExportPerformance,
     ExportDiagnostics,
+    ExportGameData,
     Account,
     AddAccount,
     SignIn,
@@ -6527,7 +6528,7 @@ impl Launcher {
             }
             SettingsCategory::Diagnostics => {
                 let c = &self.catalog.config;
-                let count = 7;
+                let count = 8;
                 let max_scroll = (count as f32 * step_y - (list_bottom - list_top)).max(0.0);
                 self.catalog.scroll = self.catalog.scroll.clamp(0.0, max_scroll);
                 self.list_view = Some([list_top, list_bottom, max_scroll]);
@@ -6539,7 +6540,7 @@ impl Launcher {
                     "Runtime Healthy"
                 };
 
-                let rows: [(&str, &str, SettingControl<'_>); 7] = [
+                let rows: [(&str, &str, SettingControl<'_>); 8] = [
                     (
                         "RUNTIME HEALTH & CRASH DIAGNOSTICS",
                         "Live engine summary, shader/Vulkan health check, crash logs & ZIP bundle export",
@@ -6554,6 +6555,11 @@ impl Launcher {
                         "Export diagnostic report (.zip)",
                         "Packages logs and device info into a local ZIP for troubleshooting",
                         SettingControl::Button("Export ZIP", Action::ExportDiagnostics, false),
+                    ),
+                    (
+                        "Export game data for Horizon Web (.zip)",
+                        "Packages the game files prepared on this device so you can import them in the browser version",
+                        SettingControl::Button("Export Data", Action::ExportGameData, false),
                     ),
                     (
                         "FRAME TELEMETRY & WORLD STORAGE",
@@ -7759,6 +7765,23 @@ impl Launcher {
                 });
             }
             Some(Action::ExportDiagnostics) => {}
+            Some(Action::ExportGameData) if self.diagnostic_export.is_none() => {
+                let home = self.home.clone();
+                let (sender, receiver) = mpsc::channel();
+                self.diagnostic_export = Some(receiver);
+                self.catalog.status =
+                    "Packaging game data. This can take a minute; nothing is uploaded.".into();
+                std::thread::spawn(move || {
+                    let result = crate::diagnostics::export_game_data(&home).map(|p| {
+                        p.file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .into_owned()
+                    });
+                    let _ = sender.send(result);
+                });
+            }
+            Some(Action::ExportGameData) => {}
             Some(Action::RecordPerformance) => {
                 self.catalog.config.record_performance = !self.catalog.config.record_performance;
                 if !self.catalog.config.record_performance {

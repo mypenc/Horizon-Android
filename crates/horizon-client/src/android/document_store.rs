@@ -70,6 +70,7 @@ struct Document {
 }
 fn shareable_report(name: &str) -> bool {
     (name.starts_with("horizon-diagnostics-") && name.ends_with(".zip"))
+        || (name.starts_with("horizon-gamedata-") && name.ends_with(".zip"))
         || (name.starts_with("horizon-controls-") && name.ends_with(".json"))
         || name.ends_with(".jsonl")
 }
