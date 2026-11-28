@@ -54,6 +54,8 @@ footer{margin-top:22px;font-size:12px;color:var(--dim);text-align:center}
     <div id="probe"></div>
     <div class="row"><span>Download</span><span id="dl">—</span></div>
     <button id="prep">Download game files (client jar)</button>
+    <div class="row"><span>Java 25 (CheerpJ)</span><span id="java">—</span></div>
+    <button id="javabtn" style="background:#2c2552">Test Java 25 in this browser</button>
     <button id="probebtn" style="background:#2c2552">Re-run Mojang access test</button>
     <button id="play" disabled>Play (asset preparation in progress)</button>
   </div>
@@ -85,6 +87,19 @@ async function probe() {
   await guard('asset index', async () => {
     const r = await fetch(manifest.assetIndex.url); if (!r.ok) throw new Error('HTTP ' + r.status);
     index = await r.json(); return 'CORS ok · ' + Object.keys(index.objects).length + ' objects';
+  });
+  await guard('server jar', async () => {
+    const d = manifest.downloads.server;
+    const r = await fetch(d.url, { headers: { Range: 'bytes=0-1' } });
+    if (!r.ok && r.status !== 206) throw new Error('HTTP ' + r.status);
+    return 'CORS ok · ' + (d.size / 1048576).toFixed(1) + ' MB';
+  });
+  await guard('libraries', async () => {
+    const libs = manifest.libraries.filter(l => l.downloads && l.downloads.artifact);
+    const a = libs[0].downloads.artifact;
+    const r = await fetch(a.url, { headers: { Range: 'bytes=0-1' } });
+    if (!r.ok && r.status !== 206) throw new Error('HTTP ' + r.status);
+    return 'CORS ok · ' + libs.length + ' jars · ' + a.url.split('/')[2];
   });
   if (index) await guard('asset object', async () => {
     const [name, o] = Object.entries(index.objects).find(([k]) => k.endsWith('en_us.json')) || Object.entries(index.objects)[0];
@@ -134,6 +149,30 @@ async function prepare() {
 }
 $('prep').onclick = prepare;
 refreshStatus();
+async function javaTest() {
+  const out = $('java'), btn = $('javabtn'); btn.disabled = true;
+  try {
+    const t0 = performance.now();
+    if (!window.cheerpjInit) {
+      out.textContent = 'loading CheerpJ…';
+      await new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = 'https://cjrtnc.leaningtech.com/5.0/loader.js'; sc.onload = ok; sc.onerror = () => no(new Error('could not load CheerpJ loader')); document.head.appendChild(sc); });
+    }
+    out.textContent = 'starting Java 25…';
+    await cheerpjInit({ version: 25 });
+    const t1 = performance.now();
+    cheerpOSAddStringFile('/str/Hello.java', 'public class Hello { public static void main(String[] a) { System.out.println("java " + System.getProperty("java.version") + " heap " + Runtime.getRuntime().maxMemory() / 1048576 + "MB"); } }');
+    out.textContent = 'compiling with javac…';
+    const rc = await cheerpjRunMain('com.sun.tools.javac.Main', '', '-d', '/files/out', '/str/Hello.java');
+    const t2 = performance.now();
+    if (rc !== 0) throw new Error('javac exit ' + rc);
+    out.textContent = 'running…';
+    await cheerpjRunMain('Hello', '/files/out');
+    const t3 = performance.now();
+    out.innerHTML = '<span class="ok">ok · start ' + ((t1 - t0) / 1000).toFixed(1) + 's · javac ' + ((t2 - t1) / 1000).toFixed(1) + 's · run ' + ((t3 - t2) / 1000).toFixed(1) + 's (see console for output)</span>';
+  } catch (e) { console.error(e); out.innerHTML = '<span class="bad">' + String(e && e.message || e) + '</span>'; }
+  btn.disabled = false;
+}
+$('javabtn').onclick = javaTest;
 $('probebtn').onclick = probe;
 probe();
 try {
