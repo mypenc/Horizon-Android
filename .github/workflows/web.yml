@@ -41,6 +41,21 @@ jobs:
           touch dist/.nojekyll
       - name: Publish open-source libraries (CORS-friendly copy)
         run: python3 tools/web_libs.py dist/libs
+      - name: Diagnose freetype library rules
+        run: |
+          python3 - <<'PY' | tee diag.txt
+          import json, sys, urllib.request
+          sys.path.insert(0, "tools")
+          import lab
+          lock = json.load(open("research-lock.json"))["minecraft"]
+          m = json.load(urllib.request.urlopen(f"https://piston-meta.mojang.com/v1/packages/{lock['manifest_sha1']}/{lock['version']}.json"))
+          names = {l["name"] for l in m["libraries"]}
+          for l in m["libraries"]:
+              if "freetype" in l["name"]:
+                  print(l["name"], "rules=", json.dumps(l.get("rules")), "allowed=", lab.library_allowed(l), "native_ok=", lab.native_library_matches(l, None, names), "has_artifact=", "artifact" in l.get("downloads", {}))
+          print("sys", lab.rule_system(None), lab.rule_architectures(None))
+          PY
+          echo "::notice title=freetype diag::$(awk '{printf "%s%%0A", $0}' diag.txt)"
       - name: Package exporter sources
         run: (cd mods/horizon/src/test/java && zip -qr "$GITHUB_WORKSPACE/dist/exporters-src.zip" dev)
       - uses: actions/upload-pages-artifact@v3
