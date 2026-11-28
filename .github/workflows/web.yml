@@ -41,21 +41,22 @@ jobs:
           touch dist/.nojekyll
       - name: Publish open-source libraries (CORS-friendly copy)
         run: python3 tools/web_libs.py dist/libs
-      - name: Diagnose freetype library rules
+      - name: Diagnose manifest drift
         run: |
           python3 - <<'PY' | tee diag.txt
-          import json, sys, urllib.request
-          sys.path.insert(0, "tools")
-          import lab
+          import json, urllib.request
           lock = json.load(open("research-lock.json"))["minecraft"]
-          m = json.load(urllib.request.urlopen(f"https://piston-meta.mojang.com/v1/packages/{lock['manifest_sha1']}/{lock['version']}.json"))
-          names = {l["name"] for l in m["libraries"]}
-          for l in m["libraries"]:
-              if "freetype" in l["name"]:
-                  print(l["name"], "rules=", json.dumps(l.get("rules")), "allowed=", lab.library_allowed(l), "native_ok=", lab.native_library_matches(l, None, names), "has_artifact=", "artifact" in l.get("downloads", {}))
-          print("sys", lab.rule_system(None), lab.rule_architectures(None))
+          get = lambda u: json.load(urllib.request.urlopen(u))
+          pinned = get(f"https://piston-meta.mojang.com/v1/packages/{lock['manifest_sha1']}/{lock['version']}.json")
+          live_entry = next(v for v in get("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json")["versions"] if v["id"] == lock["version"])
+          live = get(live_entry["url"])
+          print("pinned manifest sha1", lock["manifest_sha1"][:10], "live entry sha1", live_entry["sha1"][:10], "same=", live_entry["sha1"] == lock["manifest_sha1"])
+          pn = {l["name"] for l in pinned["libraries"]}; ln = {l["name"] for l in live["libraries"]}
+          print("only in pinned:", sorted(pn - ln)[:8])
+          print("only in live:", sorted(ln - pn)[:8])
+          print("client sha1 pinned/live:", pinned["downloads"]["client"]["sha1"][:10], live["downloads"]["client"]["sha1"][:10])
           PY
-          echo "::notice title=freetype diag::$(awk '{printf "%s%%0A", $0}' diag.txt)"
+          echo "::notice title=manifest drift::$(awk '{printf "%s%%0A", $0}' diag.txt)"
       - name: Package exporter sources
         run: (cd mods/horizon/src/test/java && zip -qr "$GITHUB_WORKSPACE/dist/exporters-src.zip" dev)
       - uses: actions/upload-pages-artifact@v3
