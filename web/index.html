@@ -52,7 +52,9 @@ footer{margin-top:22px;font-size:12px;color:var(--dim);text-align:center}
     <div class="row"><span>Assets</span><span>resources.download.minecraft.net</span></div>
     <div class="row"><span>Status</span><span class="warn" id="assets">not prepared</span></div>
     <div id="probe"></div>
-    <button id="probebtn">Test Mojang access from this browser</button>
+    <div class="row"><span>Download</span><span id="dl">—</span></div>
+    <button id="prep">Download game files (client jar)</button>
+    <button id="probebtn" style="background:#2c2552">Re-run Mojang access test</button>
     <button id="play" disabled>Play (asset preparation in progress)</button>
   </div>
 
@@ -91,6 +93,47 @@ async function probe() {
     return 'CORS ok · ' + name;
   });
 }
+const CLIENT_SHA1 = 'e877b6a07acd633fb3bb475002175cec036e7b87'; // research-lock.json minecraft.client_sha1
+const JAR = 'client-26.3.jar';
+async function opfs() { return navigator.storage.getDirectory(); }
+async function cached() {
+  try { const f = await (await (await opfs()).getFileHandle(JAR)).getFile(); return f; } catch { return null; }
+}
+async function refreshStatus() {
+  const f = await cached();
+  $('assets').className = f ? 'ok' : 'warn';
+  $('assets').textContent = f ? 'client jar cached · ' + (f.size / 1048576).toFixed(1) + ' MB' : 'not prepared';
+  $('prep').textContent = f ? 'Re-download client jar' : 'Download game files (client jar)';
+}
+async function prepare() {
+  const btn = $('prep'), dl = $('dl'); btn.disabled = true;
+  try {
+    dl.textContent = 'fetching manifest…';
+    const mres = await fetch(MANIFEST); const mbuf = await mres.arrayBuffer();
+    const manifest = JSON.parse(new TextDecoder().decode(mbuf));
+    const d = manifest.downloads.client;
+    if (d.sha1 !== CLIENT_SHA1) throw new Error('manifest client sha1 ' + d.sha1 + ' is not the pinned jar');
+    const res = await fetch(d.url); if (!res.ok) throw new Error('HTTP ' + res.status);
+    const reader = res.body.getReader(), chunks = []; let got = 0;
+    for (;;) {
+      const { done, value } = await reader.read(); if (done) break;
+      chunks.push(value); got += value.length;
+      dl.textContent = (got / 1048576).toFixed(1) + ' / ' + (d.size / 1048576).toFixed(1) + ' MB';
+    }
+    if (got !== d.size) throw new Error('size ' + got + ' != ' + d.size);
+    dl.textContent = 'verifying sha-1…';
+    const blob = new Blob(chunks);
+    const digest = await sha1(await blob.arrayBuffer());
+    if (digest !== CLIENT_SHA1) throw new Error('sha-1 mismatch: ' + digest);
+    dl.textContent = 'saving…';
+    const w = await (await (await opfs()).getFileHandle(JAR, { create: true })).createWritable();
+    await w.write(blob); await w.close();
+    dl.innerHTML = '<span class="ok">verified ✓ ' + digest.slice(0, 8) + '</span>';
+  } catch (e) { console.error(e); dl.innerHTML = '<span class="bad">' + String(e && e.message || e) + '</span>'; }
+  btn.disabled = false; refreshStatus();
+}
+$('prep').onclick = prepare;
+refreshStatus();
 $('probebtn').onclick = probe;
 probe();
 try {
