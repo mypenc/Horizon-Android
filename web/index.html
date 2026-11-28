@@ -54,6 +54,10 @@ footer{margin-top:22px;font-size:12px;color:var(--dim);text-align:center}
     <div class="row"><span>CORS proxy</span><span><input id="proxyurl" placeholder="https://…workers.dev (optional)" style="width:100%;min-width:200px;background:#0d0a1f;color:#ece8ff;border:1px solid #2c2552;border-radius:8px;padding:6px 8px"></span></div>
     <button id="proxysave" style="background:#2c2552">Save proxy &amp; re-test</button>
     <div id="probe"></div>
+    <div class="row"><span>Game data</span><span id="gd">not imported</span></div>
+    <p>Easiest path: in the Horizon Android app open <b>Settings → Diagnostics → Export game data for Horizon Web</b>, then pick the saved <code>horizon-gamedata-26.3.zip</code> here. It is read locally in your browser and never uploaded.</p>
+    <input type="file" id="gdfile" accept=".zip" hidden>
+    <button id="gdbtn">Import game data (.zip)</button>
     <div class="row"><span>Download</span><span id="dl">—</span></div>
     <button id="prep">Download game files (client jar)</button>
     <div class="row"><span>Java 25 (CheerpJ)</span><span id="java">—</span></div>
@@ -121,6 +125,56 @@ async function probe() {
     return 'CORS ok · ' + name;
   });
 }
+async function gamedataStatus() {
+  try {
+    const root = await opfs(); const dir = await root.getDirectoryHandle('gamedata');
+    const meta = await (await (await dir.getFileHandle('.import.json')).getFile()).text();
+    const m = JSON.parse(meta);
+    $('gd').innerHTML = '<span class="ok">imported · ' + m.files + ' files · ' + (m.bytes / 1048576).toFixed(0) + ' MB</span>';
+  } catch { $('gd').textContent = 'not imported'; }
+}
+async function importGameData(file) {
+  const out = $('gd'); $('gdbtn').disabled = true;
+  try {
+    const { Unzip, UnzipInflate } = await import('https://cdn.jsdelivr.net/npm/fflate@0.8.2/esm/browser.js');
+    const root = await opfs();
+    try { await root.removeEntry('gamedata', { recursive: true }); } catch {}
+    const base = await root.getDirectoryHandle('gamedata', { create: true });
+    let files = 0, bytes = 0, chain = Promise.resolve(), failure = null;
+    const dirs = new Map([['', base]]);
+    const dirFor = async parts => { let key = '', cur = base; for (const part of parts) { key += '/' + part; if (!dirs.has(key)) dirs.set(key, await cur.getDirectoryHandle(part, { create: true })); cur = dirs.get(key); } return cur; };
+    const unzip = new Unzip(); unzip.register(UnzipInflate);
+    unzip.onfile = f => {
+      if (f.name.endsWith('/')) return;
+      const parts = f.name.split('/').filter(Boolean);
+      if (parts.some(x => x === '..' || x.startsWith('.'))) { failure = new Error('unsafe path ' + f.name); return; }
+      const name = parts.pop();
+      const ready = chain.then(async () => (await (await dirFor(parts)).getFileHandle(name, { create: true })).createWritable());
+      chain = ready.then(() => {});
+      f.ondata = (err, chunk, final) => {
+        if (err) { failure = err; return; }
+        chain = chain.then(async () => { const w = await ready; if (chunk.length) await w.write(chunk); if (final) await w.close(); }).catch(e => { failure = e; });
+        bytes += chunk.length; if (final) files++;
+      };
+      f.start();
+    };
+    const reader = file.stream().getReader(); let read = 0;
+    for (;;) {
+      const { done, value } = await reader.read(); if (done) break;
+      unzip.push(value, false); read += value.length; await chain;
+      if (failure) throw failure;
+      out.textContent = 'importing… ' + (read / 1048576).toFixed(0) + ' / ' + (file.size / 1048576).toFixed(0) + ' MB · ' + files + ' files';
+    }
+    unzip.push(new Uint8Array(0), true); await chain; if (failure) throw failure;
+    if (!files) throw new Error('no files found: is this horizon-gamedata-26.3.zip?');
+    const w = await (await base.getFileHandle('.import.json', { create: true })).createWritable();
+    await w.write(JSON.stringify({ files, bytes, at: Date.now(), source: file.name })); await w.close();
+  } catch (e) { console.error(e); out.innerHTML = '<span class="bad">' + String(e && e.message || e) + '</span>'; $('gdbtn').disabled = false; return; }
+  $('gdbtn').disabled = false; gamedataStatus();
+}
+$('gdbtn').onclick = () => $('gdfile').click();
+$('gdfile').onchange = e => e.target.files[0] && importGameData(e.target.files[0]);
+gamedataStatus();
 const CLIENT_SHA1 = 'e877b6a07acd633fb3bb475002175cec036e7b87'; // research-lock.json minecraft.client_sha1
 const JAR = 'client-26.3.jar';
 async function opfs() { return navigator.storage.getDirectory(); }
