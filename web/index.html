@@ -51,6 +51,8 @@ footer{margin-top:22px;font-size:12px;color:var(--dim);text-align:center}
     <div class="row"><span>Client jar</span><span>piston-data.mojang.com</span></div>
     <div class="row"><span>Assets</span><span>resources.download.minecraft.net</span></div>
     <div class="row"><span>Status</span><span class="warn" id="assets">not prepared</span></div>
+    <div class="row"><span>CORS proxy</span><span><input id="proxyurl" placeholder="https://…workers.dev (optional)" style="width:100%;min-width:200px;background:#0d0a1f;color:#ece8ff;border:1px solid #2c2552;border-radius:8px;padding:6px 8px"></span></div>
+    <button id="proxysave" style="background:#2c2552">Save proxy &amp; re-test</button>
     <div id="probe"></div>
     <div class="row"><span>Download</span><span id="dl">—</span></div>
     <button id="prep">Download game files (client jar)</button>
@@ -65,6 +67,9 @@ footer{margin-top:22px;font-size:12px;color:var(--dim);text-align:center}
 <script type="module">
 const $ = id => document.getElementById(id);
 $('webgpu').innerHTML = navigator.gpu ? '<span class="ok">available</span>' : '<span class="warn">unavailable · WebGL2 fallback</span>';
+const PROXY_HOSTS = ['libraries.minecraft.net', 'resources.download.minecraft.net'];
+const getProxy = () => (new URLSearchParams(location.search).get('proxy') || localStorage.getItem('horizon-proxy') || '').replace(/\/+$/, '');
+const viaProxy = url => { const p = getProxy(); try { return p && PROXY_HOSTS.includes(new URL(url).hostname) ? p + '/?url=' + encodeURIComponent(url) : url; } catch { return url; } };
 const MANIFEST = 'https://piston-meta.mojang.com/v1/packages/11f1aefe473eefba0af62e3286c33b692807b2eb/26.3.json';
 const sha1 = async buf => [...new Uint8Array(await crypto.subtle.digest('SHA-1', buf))].map(b => b.toString(16).padStart(2, '0')).join('');
 async function probe() {
@@ -97,13 +102,13 @@ async function probe() {
   await guard('libraries', async () => {
     const libs = manifest.libraries.filter(l => l.downloads && l.downloads.artifact);
     const a = libs[0].downloads.artifact;
-    const r = await fetch(a.url, { headers: { Range: 'bytes=0-1' } });
+    const r = await fetch(viaProxy(a.url), { headers: { Range: 'bytes=0-1' } });
     if (!r.ok && r.status !== 206) throw new Error('HTTP ' + r.status);
-    return 'CORS ok · ' + libs.length + ' jars · ' + a.url.split('/')[2];
+    return 'CORS ok · ' + libs.length + ' jars · ' + a.url.split('/')[2] + (getProxy() ? ' (via proxy)' : '');
   });
   if (index) await guard('asset object', async () => {
     const [name, o] = Object.entries(index.objects).find(([k]) => k.endsWith('en_us.json')) || Object.entries(index.objects)[0];
-    const r = await fetch('https://resources.download.minecraft.net/' + o.hash.slice(0, 2) + '/' + o.hash);
+    const r = await fetch(viaProxy('https://resources.download.minecraft.net/' + o.hash.slice(0, 2) + '/' + o.hash));
     if (!r.ok) throw new Error('HTTP ' + r.status);
     return 'CORS ok · ' + name;
   });
@@ -173,6 +178,8 @@ async function javaTest() {
   btn.disabled = false;
 }
 $('javabtn').onclick = javaTest;
+$('proxyurl').value = getProxy();
+$('proxysave').onclick = () => { localStorage.setItem('horizon-proxy', $('proxyurl').value.trim()); probe(); };
 $('probebtn').onclick = probe;
 probe();
 try {
