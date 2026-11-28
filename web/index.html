@@ -51,6 +51,8 @@ footer{margin-top:22px;font-size:12px;color:var(--dim);text-align:center}
     <div class="row"><span>Client jar</span><span>piston-data.mojang.com</span></div>
     <div class="row"><span>Assets</span><span>resources.download.minecraft.net</span></div>
     <div class="row"><span>Status</span><span class="warn" id="assets">not prepared</span></div>
+    <div id="probe"></div>
+    <button id="probebtn">Test Mojang access from this browser</button>
     <button id="play" disabled>Play (asset preparation in progress)</button>
   </div>
 
@@ -59,6 +61,38 @@ footer{margin-top:22px;font-size:12px;color:var(--dim);text-align:center}
 <script type="module">
 const $ = id => document.getElementById(id);
 $('webgpu').innerHTML = navigator.gpu ? '<span class="ok">available</span>' : '<span class="warn">unavailable · WebGL2 fallback</span>';
+const MANIFEST = 'https://piston-meta.mojang.com/v1/packages/11f1aefe473eefba0af62e3286c33b692807b2eb/26.3.json';
+const sha1 = async buf => [...new Uint8Array(await crypto.subtle.digest('SHA-1', buf))].map(b => b.toString(16).padStart(2, '0')).join('');
+async function probe() {
+  const box = $('probe'); box.innerHTML = '';
+  const row = (name, html) => { let r = document.getElementById('p-' + name); if (!r) { r = document.createElement('div'); r.className = 'row'; r.id = 'p-' + name; box.appendChild(r); } r.innerHTML = '<span>' + name + '</span><span>' + html + '</span>'; };
+  const ok = t => '<span class="ok">' + t + '</span>', bad = t => '<span class="bad">' + t + '</span>';
+  const guard = async (name, fn) => { row(name, '…'); try { row(name, ok(await fn())); return true; } catch (e) { row(name, bad(String(e && e.message || e))); return false; } };
+  let manifest, index;
+  if (!await guard('version manifest', async () => {
+    const r = await fetch(MANIFEST); if (!r.ok) throw new Error('HTTP ' + r.status);
+    const buf = await r.arrayBuffer(); manifest = JSON.parse(new TextDecoder().decode(buf));
+    return 'CORS ok · sha1 ' + (await sha1(buf)).slice(0, 8) + ' · ' + manifest.id;
+  })) return;
+  await guard('client jar', async () => {
+    const d = manifest.downloads.client;
+    const r = await fetch(d.url, { headers: { Range: 'bytes=0-1' } });
+    if (!r.ok && r.status !== 206) throw new Error('HTTP ' + r.status);
+    return 'CORS ok · HTTP ' + r.status + ' · ' + (d.size / 1048576).toFixed(1) + ' MB';
+  });
+  await guard('asset index', async () => {
+    const r = await fetch(manifest.assetIndex.url); if (!r.ok) throw new Error('HTTP ' + r.status);
+    index = await r.json(); return 'CORS ok · ' + Object.keys(index.objects).length + ' objects';
+  });
+  if (index) await guard('asset object', async () => {
+    const [name, o] = Object.entries(index.objects).find(([k]) => k.endsWith('en_us.json')) || Object.entries(index.objects)[0];
+    const r = await fetch('https://resources.download.minecraft.net/' + o.hash.slice(0, 2) + '/' + o.hash);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return 'CORS ok · ' + name;
+  });
+}
+$('probebtn').onclick = probe;
+probe();
 try {
   const mod = await import('./pkg/horizon_web.js');
   await mod.default();
