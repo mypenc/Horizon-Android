@@ -58,6 +58,10 @@ footer{margin-top:22px;font-size:12px;color:var(--dim);text-align:center}
     <p>Easiest path: in the Horizon Android app open <b>Settings → Diagnostics → Export game data for Horizon Web</b>, then pick the saved <code>horizon-gamedata-26.3.zip</code> here. It is read locally in your browser and never uploaded.</p>
     <input type="file" id="gdfile" accept=".zip" hidden>
     <button id="gdbtn">Import game data (.zip)</button>
+    <div class="row"><span>Contents</span><span id="insp">—</span></div>
+    <pre id="report" style="display:none;max-height:260px;overflow:auto;background:#0d0a1f;border:1px solid var(--line);border-radius:10px;padding:10px;font-size:11px;line-height:1.35;white-space:pre-wrap;word-break:break-all"></pre>
+    <button id="inspbtn" style="background:#2c2552">Inspect imported data</button>
+    <button id="copybtn" style="background:#2c2552;display:none">Copy report</button>
     <div class="row"><span>Download</span><span id="dl">—</span></div>
     <button id="prep">Download game files (client jar)</button>
     <div class="row"><span>Java 25 (CheerpJ)</span><span id="java">—</span></div>
@@ -170,8 +174,36 @@ async function importGameData(file) {
     const w = await (await base.getFileHandle('.import.json', { create: true })).createWritable();
     await w.write(JSON.stringify({ files, bytes, at: Date.now(), source: file.name })); await w.close();
   } catch (e) { console.error(e); out.innerHTML = '<span class="bad">' + String(e && e.message || e) + '</span>'; $('gdbtn').disabled = false; return; }
-  $('gdbtn').disabled = false; gamedataStatus();
+  $('gdbtn').disabled = false; gamedataStatus(); inspect();
 }
+async function inspect() {
+  const out = $('insp'), box = $('report'); $('inspbtn').disabled = true;
+  try {
+    const base = await (await opfs()).getDirectoryHandle('gamedata');
+    const tops = {}; let files = 0, bytes = 0, manifest = null; const exts = {};
+    async function walk(dir, top, depth) {
+      for await (const [name, h] of dir.entries()) {
+        if (h.kind === 'directory') { await walk(h, top === null ? name : top, depth + 1); continue; }
+        if (depth === 0 && name === '.import.json') continue;
+        const f = await h.getFile(); files++; bytes += f.size;
+        const key = top === null ? '(root)' : top; const t = tops[key] || (tops[key] = { files: 0, bytes: 0 });
+        t.files++; t.bytes += f.size;
+        const ext = (name.includes('.') ? name.split('.').pop() : '(none)').toLowerCase(); exts[ext] = (exts[ext] || 0) + 1;
+        if (depth === 0 && name === 'horizon-resources.json') manifest = JSON.parse(await f.text());
+        if (files % 250 === 0) out.textContent = 'scanning… ' + files + ' files';
+      }
+    }
+    await walk(base, null, 0);
+    const shape = v => Array.isArray(v) ? 'array[' + v.length + ']' : v && typeof v === 'object' ? 'object{' + Object.keys(v).length + '}' : JSON.stringify(v);
+    const man = manifest ? Object.fromEntries(Object.entries(manifest).map(([k, v]) => [k, typeof v === 'string' || typeof v === 'number' ? v : shape(v)])) : 'MISSING horizon-resources.json';
+    const report = { total: { files, mb: +(bytes / 1048576).toFixed(1) }, folders: Object.fromEntries(Object.entries(tops).sort((a, b) => b[1].bytes - a[1].bytes).map(([k, v]) => [k, v.files + ' files, ' + (v.bytes / 1048576).toFixed(1) + ' MB'])), extensions: Object.fromEntries(Object.entries(exts).sort((a, b) => b[1] - a[1]).slice(0, 12)), manifest: man };
+    box.textContent = JSON.stringify(report, null, 1); box.style.display = 'block'; $('copybtn').style.display = 'block';
+    out.innerHTML = manifest ? '<span class="ok">' + files + ' files · manifest ok</span>' : '<span class="bad">manifest missing</span>';
+  } catch (e) { console.error(e); out.innerHTML = '<span class="bad">' + String(e && e.message || e) + '</span>'; }
+  $('inspbtn').disabled = false;
+}
+$('inspbtn').onclick = inspect;
+$('copybtn').onclick = async () => { await navigator.clipboard.writeText($('report').textContent); $('copybtn').textContent = 'Copied ✓'; setTimeout(() => $('copybtn').textContent = 'Copy report', 1500); };
 $('gdbtn').onclick = () => $('gdfile').click();
 $('gdfile').onchange = e => e.target.files[0] && importGameData(e.target.files[0]);
 gamedataStatus();
