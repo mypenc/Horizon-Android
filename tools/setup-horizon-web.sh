@@ -41,8 +41,12 @@ BINDGEN="$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = 
 [ -n "$BINDGEN" ] || fail "could not read the wasm-bindgen version from Cargo.lock"
 echo "pinned nightly: $NIGHTLY   wasm-bindgen: $BINDGEN   build: $MODE"
 
+# Incremental caches are the biggest avoidable space cost of the quick build.
+export CARGO_INCREMENTAL=0
+
 free_kb=$(df -Pk "$ROOT" | awk 'NR==2 {print $4}')
-[ "${free_kb:-0}" -ge 12000000 ] || fail "need ~12 GB free (have $((free_kb / 1024)) MB)"
+[ "${free_kb:-0}" -ge 8000000 ] || fail "need ~8 GB free (have $((free_kb / 1024)) MB). Free some space (sudo apt-get clean; docker system prune -af) or use a larger Codespace"
+[ "${free_kb:-0}" -ge 12000000 ] || echo "warning: only $((free_kb / 1024)) MB free; the build should still fit (downloads are removed after preparing)"
 
 say "Installing build tools"
 SUDO=""; [ "$(id -u)" -eq 0 ] || SUDO="sudo"
@@ -72,6 +76,8 @@ else
   curl -fsSL https://raw.githubusercontent.com/mypenc/Horizon-Android/web/tools/android_prepare.py -o tools/android_prepare.py
   python3 tools/android_prepare.py --no-bundle
   [ -f "$RES/horizon-resources.json" ] || fail "preparation finished but $RES/horizon-resources.json is missing"
+  say "Removing the downloaded game files (the prepared resources are kept)"
+  rm -rf .local/android/minecraft .local/android/jdk .local/android/prepare-* .local/android/serve
 fi
 
 say "Building Horizon for the browser ($MODE)"
