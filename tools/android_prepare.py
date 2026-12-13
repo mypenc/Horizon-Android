@@ -148,6 +148,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--version', default=lab.pinned_version())
     parser.add_argument('--java-home', type=Path)
+    parser.add_argument('--no-bundle', action='store_true', help='Prepare .local/horizon-client/<version> only; skip the private ZIP bundle')
     parser.add_argument('--bundle-only', action='store_true', help='Package already prepared resources without downloading or exporting again')
     args = parser.parse_args()
     private = ROOT / '.local/android'
@@ -165,6 +166,9 @@ def main():
     subprocess.run(['cargo', 'run', '-p', 'horizon-prepare', '--', '--root', str(ROOT), '--prepare',
                     '--minecraft-dir', str(minecraft), '--server-jar', str(server)],
                    cwd=ROOT, env=environment, check=True)
+    if args.no_bundle:
+        print(f'Prepared resources: {ROOT / ".local/horizon-client" / args.version}', flush=True)
+        return
     package_resources(args.version, private)
 
 
